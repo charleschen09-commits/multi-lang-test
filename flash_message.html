@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#050908">
+<title>摇一摇 LED 闪信</title>
+<style>
+:root{color-scheme:dark;--bg:#10111a;--panel:#1a1c29;--line:#303348;--text:#f4f3fa;--muted:#a3a4b8;--accent:#9cffc4;--led:#5bffab}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% -15%,#293f3b 0,transparent 55%),var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{width:min(100%,560px);margin:auto;padding:calc(30px + env(safe-area-inset-top)) 20px calc(28px + env(safe-area-inset-bottom))}
+.tag{color:var(--accent);font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
+h1{margin:12px 0 8px;font-size:32px;letter-spacing:-.04em}
+.intro{margin:0 0 24px;color:var(--muted);line-height:1.6}
+.card{padding:18px;border:1px solid var(--line);border-radius:20px;background:rgba(26,28,41,.9);box-shadow:0 18px 50px #0003}
+label{display:block;margin-bottom:10px;font-size:14px;font-weight:650}
+textarea{display:block;width:100%;min-height:130px;resize:vertical;padding:14px;border:1px solid #41435a;border-radius:13px;background:#11121b;color:var(--text);font:inherit;font-size:18px;line-height:1.5;outline:none}
+textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px #9cffc425}
+.hint{margin:10px 0 16px;color:var(--muted);font-size:13px;line-height:1.5}
+.buttons{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button{min-height:48px;padding:12px;border:1px solid #41435a;border-radius:12px;background:#242638;color:var(--text);font:inherit;font-weight:650;cursor:pointer;touch-action:manipulation}
+button:active{transform:scale(.98)}
+button.primary{border-color:transparent;background:linear-gradient(135deg,#9cffc4,#55d9a2);color:#102219}
+.status{display:flex;align-items:flex-start;gap:10px;margin-top:16px;padding:13px;border:1px solid var(--line);border-radius:12px;color:var(--muted);font-size:13px;line-height:1.5}
+.dot{flex:0 0 8px;width:8px;height:8px;margin-top:5px;border-radius:50%;background:#88899a}
+.status.active .dot{background:#77e3b1;box-shadow:0 0 12px #77e3b1}
+.sensors{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.sensor{padding:10px;border:1px solid var(--line);border-radius:10px;color:var(--muted);font:12px ui-monospace,monospace}
+.sensor strong{display:block;margin-top:5px;color:var(--text);font-size:13px}
+.note{margin:18px 2px 0;color:#a6a6b6;font-size:12px;line-height:1.6}
+.matrix{position:fixed;inset:0;z-index:5;overflow:hidden;background:radial-gradient(ellipse at 50% 50%,#07140e,#020504 76%);touch-action:manipulation}
+.matrix[hidden]{display:none}
+.matrix canvas{display:block;width:100%;height:100%;width:100vw;height:100dvh}
+.matrix:before{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,#ffffff06 0 1px,transparent 1px 4px);mix-blend-mode:screen}
+.matrix-title{position:absolute;top:calc(15px + env(safe-area-inset-top));left:18px;color:#7affb5;font:11px ui-monospace,monospace;letter-spacing:.12em;text-shadow:0 0 10px #5bffab77}
+.close{position:absolute;top:calc(10px + env(safe-area-inset-top));right:14px;min-height:40px;padding:7px 13px;border-color:#5bffab44;background:#06140dbb;color:#b8ffd6}
+</style>
+</head>
+<body>
+<main>
+  <div class="tag">Motion sensor · LED matrix</div>
+  <h1>摇一摇 LED 闪信</h1>
+  <p class="intro">输入文字，启动 iPhone 加速度计和陀螺仪；晃动手机后，文字会以 LED 点阵跑马灯显示。</p>
+  <section class="card" aria-label="闪信设置">
+    <label for="message">你的闪信</label>
+    <textarea id="message" maxlength="120" placeholder="输入要显示的文字……">想你了</textarea>
+    <p class="hint">点“启动传感器”并授权，再晃动手机。也可以点预览直接查看点阵效果。</p>
+    <div class="buttons">
+      <button id="start" class="primary" type="button">启动传感器</button>
+      <button id="preview" type="button">预览点阵</button>
+    </div>
+    <div id="status" class="status" role="status" aria-live="polite">
+      <span class="dot" aria-hidden="true"></span><span id="statusText">尚未启动传感器</span>
+    </div>
+    <div class="sensors" aria-label="传感器读数">
+      <div class="sensor">加速度<strong id="accel">等待数据</strong></div>
+      <div class="sensor">陀螺仪<strong id="gyro">等待数据</strong></div>
+    </div>
+  </section>
+  <p class="note">iPhone Safari 的动作传感器通常要求 HTTPS 安全网页；局域网的 http://192.168... 地址可能只能打开页面、不能读取传感器。使用 HTTPS 地址访问，并在启动时允许动作感应。文字只在本机页面处理，不会上传。</p>
+</main>
+<section id="matrix" class="matrix" hidden aria-modal="true" role="dialog" aria-label="LED 点阵闪信">
+  <div class="matrix-title">LED MATRIX · SHAKE MESSAGE</div>
+  <button id="close" class="close" type="button">返回</button>
+  <canvas id="led" aria-label="滚动显示的 LED 点阵文字"></canvas>
+</section>
+<script>
+"use strict";
+const messageInput=document.getElementById("message");
+const status=document.getElementById("status");
+const statusText=document.getElementById("statusText");
+const accelText=document.getElementById("accel");
+const gyroText=document.getElementById("gyro");
+const matrix=document.getElementById("matrix");
+const canvas=document.getElementById("led");
+const ctx=canvas.getContext("2d");
+let listening=false;
+let motionSamples=0;
+let gravity=[0,0,0];
+let lastReveal=0;
+let animationFrame=0;
+let columns=[];
+let matrixRows=16;
+let cell=8;
+let scrollOffset=0;
+let lastFrame=0;
+const revealCooldown=1600;
+const accelThreshold=3.0;
+const gyroThreshold=115;
+const glyphCache=new Map();
+
+function setStatus(text,active=false){
+  statusText.textContent=text;
+  status.classList.toggle("active",active);
+}
+
+function resizeMatrix(){
+  const dpr=Math.min(window.devicePixelRatio||1,2);
+  const width=window.innerWidth;
+  const height=window.innerHeight;
+  canvas.width=Math.round(width*dpr);
+  canvas.height=Math.round(height*dpr);
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  cell=Math.max(6,Math.min(10,Math.floor(width/42)));
+  matrixRows=Math.max(12,Math.min(20,Math.floor((height*.25)/cell)));
+}
+
+function glyphColumns(character){
+  if(glyphCache.has(character))return glyphCache.get(character);
+  const tile=document.createElement("canvas");
+  tile.width=96;
+  tile.height=96;
+  const g=tile.getContext("2d",{willReadFrequently:true});
+  g.clearRect(0,0,tile.width,tile.height);
+  g.fillStyle="#fff";
+  g.textAlign="center";
+  g.textBaseline="middle";
+  g.font="78px -apple-system,BlinkMacSystemFont,sans-serif";
+  g.fillText(character,48,49,92);
+  const pixels=g.getImageData(0,0,tile.width,tile.height).data;
+  const sample=4;
+  const glyphRows=24;
+  const glyphWidth=24;
+  const result=[];
+  for(let x=0;x<glyphWidth;x++){
+    let bits=0;
+    for(let y=0;y<glyphRows;y++){
+      const px=Math.min(tile.width-1,x*sample+sample/2);
+      const py=Math.min(tile.height-1,y*sample+sample/2);
+      if(pixels[(py*tile.width+px)*4+3]>55)bits|=1<<y;
+    }
+    result.push(bits);
+  }
+  glyphCache.set(character,result);
+  return result;
+}
+
+function makeMessageColumns(text){
+  const result=[];
+  const scale=Math.max(1,Math.floor(matrixRows/18));
+  for(const character of Array.from(text)){
+    const glyph=glyphColumns(character);
+    for(let x=0;x<glyph.length;x+=scale){
+      let bits=0;
+      for(let y=0;y<matrixRows;y++){
+        const sourceY=Math.floor(y*24/matrixRows);
+        if(glyph[x]&(1<<sourceY))bits|=1<<y;
+      }
+      result.push(bits);
+    }
+    for(let i=0;i<Math.max(2,Math.floor(4/scale));i++)result.push(0);
+  }
+  return result;
+}
+
+function drawMatrix(time){
+  if(matrix.hidden)return;
+  const width=window.innerWidth;
+  const height=window.innerHeight;
+  ctx.clearRect(0,0,width,height);
+  const pitch=cell;
+  const visibleColumns=Math.ceil(width/pitch);
+  const messageWidth=columns.length*pitch;
+  const travel=width+messageWidth+pitch*4;
+  if(time-lastFrame>30){
+    scrollOffset=(scrollOffset+Math.min(40,(time-lastFrame)*.045))%Math.max(1,travel);
+    lastFrame=time;
+  }
+  const startX=width-scrollOffset;
+  const startY=(height-matrixRows*pitch)/2;
+  ctx.fillStyle="#5bffab";
+  ctx.shadowColor="#4effa0";
+  ctx.shadowBlur=cell*.9;
+  for(let screenColumn=0;screenColumn<visibleColumns;screenColumn++){
+    const x=screenColumn*pitch+pitch/2;
+    const messageColumn=Math.floor((x-startX)/pitch);
+    if(messageColumn<0||messageColumn>=columns.length)continue;
+    const bits=columns[messageColumn];
+    for(let row=0;row<matrixRows;row++){
+      if(bits&(1<<row)){
+        ctx.beginPath();
+        ctx.arc(x,startY+row*pitch+pitch/2,pitch*.27,0,Math.PI*2);
+        ctx.fill();
+      }else{
+        ctx.fillStyle="#69bb8b1c";
+        ctx.beginPath();
+        ctx.arc(x,startY+row*pitch+pitch/2,pitch*.12,0,Math.PI*2);
+        ctx.fill();
+        ctx.fillStyle="#5bffab";
+      }
+    }
+  }
+  ctx.shadowBlur=0;
+  animationFrame=requestAnimationFrame(drawMatrix);
+}
+
+function showMatrix(){
+  const text=messageInput.value.trim();
+  if(!text){
+    setStatus("先输入要显示的文字。",listening);
+    messageInput.focus();
+    return;
+  }
+  resizeMatrix();
+  columns=makeMessageColumns(text);
+  scrollOffset=0;
+  lastFrame=0;
+  matrix.hidden=false;
+  cancelAnimationFrame(animationFrame);
+  animationFrame=requestAnimationFrame(drawMatrix);
+}
+
+function closeMatrix(){
+  matrix.hidden=true;
+  cancelAnimationFrame(animationFrame);
+}
+
+function finiteVector(vector){
+  return vector&&[vector.x,vector.y,vector.z].every(value=>Number.isFinite(value));
+}
+
+function onMotion(event){
+  const now=Date.now();
+  motionSamples++;
+  let linearAcceleration=null;
+  if(finiteVector(event.acceleration)){
+    linearAcceleration=[event.acceleration.x,event.acceleration.y,event.acceleration.z];
+  }else if(finiteVector(event.accelerationIncludingGravity)){
+    const sample=[event.accelerationIncludingGravity.x,event.accelerationIncludingGravity.y,event.accelerationIncludingGravity.z];
+    gravity=gravity.map((value,index)=>value*.88+sample[index]*.12);
+    linearAcceleration=sample.map((value,index)=>value-gravity[index]);
+  }
+  const rotation=event.rotationRate;
+  const gyro=rotation&&[rotation.alpha,rotation.beta,rotation.gamma].some(Number.isFinite)
+    ?Math.hypot(rotation.alpha||0,rotation.beta||0,rotation.gamma||0)
+    :null;
+  if(linearAcceleration){
+    const magnitude=Math.hypot(...linearAcceleration);
+    accelText.textContent=`${magnitude.toFixed(1)} m/s²`;
+    if(magnitude>=accelThreshold&&now-lastReveal>=revealCooldown){
+      lastReveal=now;
+      showMatrix();
+      setStatus("加速度计检测到晃动，已显示点阵闪信。",true);
+    }
+  }
+  if(gyro!==null){
+    gyroText.textContent=`${gyro.toFixed(0)} °/s`;
+    if(gyro>=gyroThreshold&&now-lastReveal>=revealCooldown){
+      lastReveal=now;
+      showMatrix();
+      setStatus("陀螺仪检测到转动，已显示点阵闪信。",true);
+    }
+  }
+  if(motionSamples===1){
+    setStatus("传感器数据已接收；晃动手机触发点阵。",true);
+  }
+}
+
+async function startListening(){
+  if(!window.isSecureContext){
+    setStatus("当前是 HTTP 地址，iPhone Safari 会拦截动作传感器。请用 HTTPS 网页打开后再启动。");
+    return;
+  }
+  if(!("DeviceMotionEvent" in window)){
+    setStatus("此浏览器没有提供加速度计/陀螺仪接口，请用 iPhone Safari。");
+    return;
+  }
+  try{
+    if(typeof DeviceMotionEvent.requestPermission==="function"){
+      const permission=await DeviceMotionEvent.requestPermission();
+      if(permission!=="granted"){
+        setStatus("动作感应权限未获允许；请在 Safari 弹窗中允许后重试。");
+        return;
+      }
+    }
+    if(!listening){
+      window.addEventListener("devicemotion",onMotion);
+      listening=true;
+    }
+    motionSamples=0;
+    gravity=[0,0,0];
+    accelText.textContent="等待数据";
+    gyroText.textContent="等待数据";
+    setStatus("权限已开启，正在等待加速度计和陀螺仪数据……",true);
+    window.setTimeout(()=>{
+      if(listening&&motionSamples===0)setStatus("没有收到传感器数据。请确认 Safari 动作感应权限，并使用 HTTPS。");
+    },3000);
+  }catch(error){
+    setStatus("传感器启动失败：" + (error&&error.message?error.message:"请检查 Safari 权限。"));
+  }
+}
+
+document.getElementById("start").addEventListener("click",startListening);
+document.getElementById("preview").addEventListener("click",showMatrix);
+document.getElementById("close").addEventListener("click",closeMatrix);
+matrix.addEventListener("click",event=>{if(event.target===matrix)closeMatrix()});
+window.addEventListener("resize",()=>{if(!matrix.hidden){resizeMatrix();columns=makeMessageColumns(messageInput.value.trim())}});
+window.addEventListener("keydown",event=>{if(event.key==="Escape")closeMatrix()});
+</script>
+</body>
+</html>
